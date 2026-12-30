@@ -1,0 +1,28 @@
+{
+  "name": "siv/digital-platform-api",
+  "type": "project",
+  "description": "SIV Digital Platform REST API",
+  "require": {
+    "php": "^8.3",
+    "laravel/framework": "^13.0",
+    "laravel/sanctum": "^4.0",
+    "laravel/horizon": "^5.0",
+    "spatie/laravel-permission": "^8.0"
+  },
+  "require-dev": {
+    "pestphp/pest": "^4.4.1",
+    "pestphp/pest-plugin-laravel": "^4.1"
+  },
+  "autoload": {
+    "psr-4": { "App\\": "app/", "Database\\Factories\\": "database/factories/", "Database\\Seeders\\": "database/seeders/" }
+  },
+  "autoload-dev": { "psr-4": { "Tests\\": "tests/" } },
+  "scripts": {
+    "post-autoload-dump": [ "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump", "@php artisan package:discover --ansi" ],
+    "test": "@php artisan test"
+  },
+  "extra": { "laravel": { "dont-discover": [] } },
+  "config": { "optimize-autoloader": true, "preferred-install": "dist", "sort-packages": true, "allow-plugins": { "pestphp/pest-plugin": true }, "platform": { "php": "8.3.0" } },
+  "minimum-stability": "stable",
+  "prefer-stable": true
+}

@@ -1,0 +1,178 @@
+{
+  "info": {
+    "name": "SIV Digital Platform API v1",
+    "description": "Importable Postman collection for the Laravel API. Set baseUrl and frontendOrigin in a Postman environment. Run Get CSRF Cookie before Login for Sanctum SPA sessions. Postman retains the session cookies; the collection script copies XSRF-TOKEN to X-XSRF-TOKEN. OTP delivery requires the configured provider; set registrationId and otp from the test delivery channel before verification.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.request.headers.upsert({ key: 'Accept', value: 'application/json' });",
+          "pm.request.headers.upsert({ key: 'Origin', value: pm.environment.get('frontendOrigin') || 'http://localhost:5173' });",
+          "pm.cookies.jar().get(pm.environment.get('baseUrl') || 'http://localhost:8000', 'XSRF-TOKEN', (error, cookie) => {",
+          "  if (!error && cookie) pm.request.headers.upsert({ key: 'X-XSRF-TOKEN', value: decodeURIComponent(cookie) });",
+          "});"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('No server error (5xx)', () => pm.expect(pm.response.code).to.be.below(500));",
+          "const url = pm.request.url.toString().split('?')[0]; const method = pm.request.method; const data = pm.response.headers.get('Content-Type')?.includes('application/json') ? pm.response.json().data || {} : {};",
+          "if (method === 'POST' && pm.response.code === 201) { if (url.endsWith('/api/v1/geography')) pm.collectionVariables.set('locationId', data.id); else if (url.endsWith('/api/v1/admin/taxonomies')) pm.collectionVariables.set('taxonomyId', data.id); else if (url.endsWith('/api/v1/investors')) pm.collectionVariables.set('investorId', data.id); else if (url.endsWith('/api/v1/housing-eois')) pm.collectionVariables.set('housingEoiId', data.id); else if (url.endsWith('/api/v1/clusters')) pm.collectionVariables.set('clusterId', data.id); else if (url.endsWith('/needs-resources')) pm.collectionVariables.set('resourceId', data.id); else if (url.endsWith('/join')) pm.collectionVariables.set('membershipId', data.id); else if (url.endsWith('/api/v1/users')) pm.collectionVariables.set('userId', data.id); }",
+          "if (pm.response.code === 202 && url.endsWith('/api/v1/registrations')) { pm.collectionVariables.set('registrationId', data.registration_id); pm.collectionVariables.set('participantId', data.registration_id); }",
+          "if (pm.response.code === 202 && url.endsWith('/api/v1/geography/proposals')) pm.collectionVariables.set('proposalId', data.proposal_id);",
+          "if (pm.response.code === 200 && url.endsWith('/verify-phone')) pm.collectionVariables.set('sivId', data.siv_id);",
+          "if (pm.request.url.toString().includes('/api/v1/') && pm.response.headers.get('Content-Type')?.includes('application/json')) {",
+          "  pm.test('Versioned API uses the standard response envelope', () => {",
+          "    const body = pm.response.json();",
+          "    pm.expect(body).to.have.property('success').that.is.a('boolean');",
+          "    pm.expect(body).to.have.property('message').that.is.a('string');",
+          "    pm.expect(body).to.have.property('meta');",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000", "type": "string" },
+    { "key": "frontendOrigin", "value": "http://localhost:5173", "type": "string" },
+    { "key": "registrationId", "value": "", "type": "string" },
+    { "key": "otp", "value": "", "type": "string" },
+    { "key": "sivId", "value": "", "type": "string" },
+    { "key": "participantId", "value": "", "type": "string" },
+    { "key": "locationId", "value": "", "type": "string" },
+    { "key": "proposalId", "value": "", "type": "string" },
+    { "key": "investorId", "value": "", "type": "string" },
+    { "key": "housingEoiId", "value": "", "type": "string" },
+    { "key": "clusterId", "value": "", "type": "string" },
+    { "key": "membershipId", "value": "", "type": "string" },
+    { "key": "resourceId", "value": "", "type": "string" },
+    { "key": "userId", "value": "", "type": "string" },
+    { "key": "email", "value": "postman.admin@example.test", "type": "string", "description": "Temporary local/testing-only account. Create with php artisan db:seed --class=Database\\Seeders\\PostmanTestUserSeeder" },
+    { "key": "password", "value": "Siv-Postman-Test-2026!", "type": "string", "description": "Temporary local/testing-only credential. Never use outside a disposable local/test database." },
+    { "key": "resetToken", "value": "", "type": "string" },
+    { "key": "taxonomyId", "value": "", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "System",
+      "item": [
+        { "name": "OpenAPI document", "request": { "method": "GET", "url": "{{baseUrl}}/api/openapi.yaml" } },
+        { "name": "Health", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/health" } },
+        { "name": "Readiness (PostgreSQL + Redis)", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/ready" } }
+      ]
+    },
+    {
+      "name": "Public lookups",
+      "item": [
+        { "name": "List geography", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/geography?level=state&per_page=50" } },
+        { "name": "Create geography (admin)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"level\": \"state\",\n  \"code\": \"POSTMAN-STATE-{{$timestamp}}\",\n  \"name\": \"Postman Test State\"\n}" }, "url": "{{baseUrl}}/api/v1/geography" } },
+        { "name": "Read geography (admin)", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/geography/{{locationId}}" } },
+        { "name": "Update geography (admin)", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Updated Postman State\"\n}" }, "url": "{{baseUrl}}/api/v1/geography/{{locationId}}" } },
+        { "name": "List taxonomies", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/taxonomies?type=skill" } },
+        { "name": "Create taxonomy (admin)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"type\": \"skill\",\n  \"code\": \"postman-skill-{{$timestamp}}\",\n  \"label\": \"Postman Skill\"\n}" }, "url": "{{baseUrl}}/api/v1/admin/taxonomies" } },
+        { "name": "Update taxonomy (admin)", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"label\": \"Updated Postman Skill\"\n}" }, "url": "{{baseUrl}}/api/v1/admin/taxonomies/{{taxonomyId}}" } },
+        { "name": "Verify SIV ID", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/siv-ids/{{sivId}}" } }
+      ]
+    },
+    {
+      "name": "Registration",
+      "item": [
+        { "name": "Submit registration", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"full_name\": \"Postman Test Participant\",\n  \"phone\": \"+2348012345678\",\n  \"email\": \"postman-participant@example.test\",\n  \"location_id\": {{locationId}},\n  \"identification\": {\n    \"type\": \"nin\",\n    \"number\": \"POSTMAN-NIN-123456\"\n  },\n  \"education_level\": \"Secondary\",\n  \"occupation\": \"Carpenter\",\n  \"employment_status\": \"self_employed\",\n  \"community_needs\": [\"Tools\"],\n  \"interest_ids\": [{{taxonomyId}}],\n  \"skill_ids\": [],\n  \"consent\": {\"accepted\": true, \"version\": \"postman-test-v1\"}\n}" }, "url": "{{baseUrl}}/api/v1/registrations" } },
+        { "name": "Resend OTP", "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/registrations/{{registrationId}}/resend-otp" } },
+        { "name": "Verify phone OTP", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"code\": \"{{otp}}\"\n}" }, "url": "{{baseUrl}}/api/v1/registrations/{{registrationId}}/verify-phone" } }
+      ]
+    },
+    {
+      "name": "Authentication (Sanctum SPA)",
+      "item": [
+        { "name": "Get CSRF cookie (run first)", "request": { "method": "GET", "url": "{{baseUrl}}/sanctum/csrf-cookie" } },
+        { "name": "Login", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"remember\": false\n}" }, "url": "{{baseUrl}}/api/v1/auth/login" } },
+        { "name": "Current user", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/auth/me" } },
+        { "name": "Logout", "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/auth/logout" } },
+        { "name": "Request password reset", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\"\n}" }, "url": "{{baseUrl}}/api/v1/auth/password/forgot" } },
+        { "name": "Reset password", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"token\": \"{{resetToken}}\",\n  \"password\": \"{{password}}\",\n  \"password_confirmation\": \"{{password}}\"\n}" }, "url": "{{baseUrl}}/api/v1/auth/password/reset" } }
+      ]
+    },
+    {
+      "name": "Geography proposals (admin)",
+      "item": [
+        { "name": "Submit geography proposal", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"parent_id\": {{locationId}},\n  \"level\": \"lga\",\n  \"name\": \"Postman Proposed LGA\",\n  \"proposer_name\": \"Test Contact\",\n  \"proposer_contact\": \"postman-contact@example.test\"\n}" }, "url": "{{baseUrl}}/api/v1/geography/proposals" } },
+        { "name": "List proposals", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/geography/proposals?status=pending" } },
+        { "name": "Read proposer contact (audited)", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/geography/proposals/{{proposalId}}/contact?reason=Postman%20test%20review" } },
+        { "name": "Approve geography proposal", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"decision\": \"approved\",\n  \"code\": \"POSTMAN-LGA-01\"\n}" }, "url": "{{baseUrl}}/api/v1/geography/proposals/{{proposalId}}/review" } }
+      ]
+    },
+    {
+      "name": "Participants and administration",
+      "item": [
+        { "name": "List participants", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/participants?per_page=25" } },
+        { "name": "Show participant", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/participants/{{participantId}}" } },
+        { "name": "Read participant identity (audited)", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/participants/{{participantId}}/identity?reason=Postman%20identity%20review" } },
+        { "name": "Review participant", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"decision\": \"approved\",\n  \"identity_reviewed\": true\n}" }, "url": "{{baseUrl}}/api/v1/participants/{{participantId}}/review" } },
+        { "name": "Update participant profile", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"occupation\": \"Updated Postman occupation\",\n  \"community_needs\": [\"Tools\"]\n}" }, "url": "{{baseUrl}}/api/v1/participants/{{participantId}}" } },
+        { "name": "List users", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/users?per_page=25" } },
+        { "name": "Create user", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Coordinator\",\n  \"email\": \"coordinator-{{$timestamp}}@example.test\",\n  \"password\": \"Change-this-test-password-2026!\",\n  \"role\": \"state_coordinator\",\n  \"location_ids\": [{{locationId}}]\n}" }, "url": "{{baseUrl}}/api/v1/users" } },
+        { "name": "List audit events", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/audit-events?per_page=25" } },
+        { "name": "Dashboard", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/dashboard" } }
+      ]
+    },
+    {
+      "name": "Investor expressions of interest",
+      "item": [
+        { "name": "Submit investor EOI", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"investor_type\": \"business\",\n  \"organization_name\": \"Postman Test Organization\",\n  \"contact_name\": \"Test Investor\",\n  \"email\": \"investor-{{$timestamp}}@example.test\",\n  \"phone\": \"+2348077777777\",\n  \"sectors\": [\"housing\"],\n  \"preferred_location_ids\": [{{locationId}}],\n  \"investment_type\": \"development\",\n  \"location_preference\": \"either\",\n  \"consent\": {\"accepted\": true}\n}" }, "url": "{{baseUrl}}/api/v1/investors" } },
+        { "name": "List investors (admin)", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/investors?per_page=25" } },
+        { "name": "Read investor EOI (admin)", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/investors/{{investorId}}" } },
+        { "name": "Read investor contact (audited)", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/investors/{{investorId}}/contact?reason=Postman%20due%20diligence" } },
+        { "name": "Update investor status", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"status\": \"contacted\",\n  \"follow_up_note\": \"Postman test follow-up\"\n}" }, "url": "{{baseUrl}}/api/v1/investors/{{investorId}}/status" } },
+        { "name": "Close investor EOI", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/v1/investors/{{investorId}}" } }
+      ]
+    },
+    {
+      "name": "Housing expressions of interest",
+      "item": [
+        { "name": "Submit housing EOI", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"location_id\": {{locationId}},\n  \"housing_category\": \"two_bedroom\",\n  \"household_status\": \"family\",\n  \"arrangement\": \"rent\",\n  \"household_size\": 4,\n  \"consent\": {\"accepted\": true}\n}" }, "url": "{{baseUrl}}/api/v1/housing-eois" } },
+        { "name": "List housing EOIs", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/housing-eois?per_page=25" } },
+        { "name": "Read housing EOI", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/housing-eois/{{housingEoiId}}" } },
+        { "name": "Update housing EOI status", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"status\": \"reviewing\"\n}" }, "url": "{{baseUrl}}/api/v1/housing-eois/{{housingEoiId}}/status" } },
+        { "name": "Close housing EOI", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/v1/housing-eois/{{housingEoiId}}" } }
+      ]
+    },
+    {
+      "name": "Productive clusters",
+      "item": [
+        { "name": "List clusters", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/clusters" } },
+        { "name": "Create cluster (admin)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Postman Test Cluster\",\n  \"category\": \"agriculture\",\n  \"location_id\": {{locationId}},\n  \"description\": \"Created from Postman\"\n}" }, "url": "{{baseUrl}}/api/v1/clusters" } },
+        { "name": "Update cluster (admin)", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"description\": \"Updated from Postman\"\n}" }, "url": "{{baseUrl}}/api/v1/clusters/{{clusterId}}" } },
+        { "name": "Join cluster (linked participant account)", "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/clusters/{{clusterId}}/join" } },
+        { "name": "Leave cluster", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/v1/clusters/{{clusterId}}/membership" } },
+        { "name": "List cluster resources", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/clusters/{{clusterId}}/needs-resources" } },
+        { "name": "Add cluster need/resource", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"kind\": \"need\",\n  \"title\": \"Seeds\",\n  \"description\": \"Postman test resource need\"\n}" }, "url": "{{baseUrl}}/api/v1/clusters/{{clusterId}}/needs-resources" } },
+        { "name": "Update cluster need/resource", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"title\": \"Updated seeds need\"\n}" }, "url": "{{baseUrl}}/api/v1/clusters/{{clusterId}}/needs-resources/{{resourceId}}" } },
+        { "name": "Close cluster need/resource", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/v1/clusters/{{clusterId}}/needs-resources/{{resourceId}}" } },
+        { "name": "List cluster memberships", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/clusters/{{clusterId}}/memberships?status=pending" } },
+        { "name": "Review cluster membership", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"decision\": \"approved\"\n}" }, "url": "{{baseUrl}}/api/v1/clusters/{{clusterId}}/memberships/{{membershipId}}" } }
+              ]
+            },
+            {
+              "name": "Cleanup (run only after other requests)",
+              "item": [
+                { "name": "Deactivate geography (admin)", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/v1/geography/{{locationId}}" } },
+                { "name": "Deactivate taxonomy (admin)", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/v1/admin/taxonomies/{{taxonomyId}}" } },
+                { "name": "Withdraw participant", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/v1/participants/{{participantId}}" } },
+                { "name": "Read user", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/users/{{userId}}" } },
+                { "name": "Update user", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Updated Postman User\"\n}" }, "url": "{{baseUrl}}/api/v1/users/{{userId}}" } },
+                { "name": "Delete user", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/v1/users/{{userId}}" } },
+                { "name": "Deactivate cluster (admin)", "request": { "method": "DELETE", "url": "{{baseUrl}}/api/v1/clusters/{{clusterId}}" } }
+              ]
+            }
+          ]
+        }

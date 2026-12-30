@@ -1,0 +1,718 @@
+openapi: 3.0.3
+info:
+  title: SIV Digital Platform API
+  version: 1.0.0
+  description: Versioned JSON API for the SIV React frontend. Investor endpoints collect non-binding expressions of interest only. Import this file into Postman, then select the server matching your environment.
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local development
+  - url: https://staging-api.siv.example/api/v1
+    description: Replace with SIV's assigned staging API host
+security: []
+paths:
+  /health:
+    get:
+      summary: Liveness probe
+      responses:
+        '200':
+          description: API process is responsive
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Success' }
+  /ready:
+    get:
+      summary: Database and Redis readiness probe
+      responses:
+        '200': { description: PostgreSQL and Redis are available }
+        '503': { description: A required dependency is unavailable }
+  /geography:
+    get:
+      summary: List active geography entries
+      parameters:
+        - { in: query, name: level, schema: { type: string, enum: [state, lga, ward, community] } }
+        - { in: query, name: parent_id, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200': { description: Locations with X-Total-Count and X-Current-Page headers }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      security: [{ cookieAuth: [] }]
+      summary: Add a geography location (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [level, code, name]
+              properties:
+                level: { type: string, enum: [state, lga, ward, community] }
+                code: { type: string, maxLength: 40 }
+                name: { type: string, maxLength: 160 }
+                parent_id: { type: integer, nullable: true }
+      responses:
+        '201': { description: Location created and audited }
+        '403': { $ref: '#/components/responses/Unauthorized' }
+  /geography/{location}:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: Read a geography location (admin only)
+      parameters: [{ in: path, name: location, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: Location and parent hierarchy }
+        '404': { description: Location not found }
+    patch:
+      security: [{ cookieAuth: [] }]
+      summary: Update a geography location (admin only)
+      parameters: [{ in: path, name: location, required: true, schema: { type: integer } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { level: { type: string, enum: [state, lga, ward, community] }, code: { type: string, maxLength: 40 }, name: { type: string, maxLength: 160 }, parent_id: { type: integer, nullable: true }, is_active: { type: boolean } } }
+      responses:
+        '200': { description: Location updated and audited }
+        '409': { description: Location hierarchy prevents requested change }
+    delete:
+      security: [{ cookieAuth: [] }]
+      summary: Deactivate a geography location (admin only)
+      parameters: [{ in: path, name: location, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: Location deactivated without deleting history }
+        '409': { description: Active children must be deactivated first }
+  /taxonomies:
+    get:
+      summary: List active interest and skill taxonomies
+      responses:
+        '200': { description: Taxonomies grouped by type }
+  /admin/taxonomies:
+    post:
+      security: [{ cookieAuth: [] }]
+      summary: Create an interest or skill taxonomy (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [type, code, label], properties: { type: { type: string, enum: [interest, skill] }, code: { type: string, maxLength: 80 }, label: { type: string, maxLength: 160 } } }
+      responses:
+        '201': { description: Taxonomy created }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /admin/taxonomies/{taxonomy}:
+    patch:
+      security: [{ cookieAuth: [] }]
+      summary: Update a taxonomy (admin only)
+      parameters: [{ in: path, name: taxonomy, required: true, schema: { type: integer } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { type: { type: string, enum: [interest, skill] }, code: { type: string }, label: { type: string }, is_active: { type: boolean } } }
+      responses:
+        '200': { description: Taxonomy updated }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      security: [{ cookieAuth: [] }]
+      summary: Deactivate taxonomy (admin only)
+      parameters: [{ in: path, name: taxonomy, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: Taxonomy deactivated; existing participant links are retained }
+  /geography/proposals:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: List pending or reviewed geography proposals (admin only)
+      parameters:
+        - { in: query, name: status, schema: { type: string, enum: [pending, approved, rejected] } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Paginated proposals without proposer contact PII }
+    post:
+      summary: Submit a geography proposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parent_id, level, name]
+              properties:
+                parent_id: { type: integer }
+                level: { type: string, enum: [lga, ward, community] }
+                name: { type: string, maxLength: 160 }
+                proposer_name: { type: string, maxLength: 160 }
+                proposer_contact: { type: string, maxLength: 254 }
+      responses:
+        '202': { description: Proposal queued for review }
+  /geography/proposals/{proposal}/contact:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: Read proposer contact information with mandatory reason and audit record
+      parameters:
+        - { in: path, name: proposal, required: true, schema: { type: integer } }
+        - { in: query, name: reason, required: true, schema: { type: string, minLength: 8, maxLength: 500 } }
+      responses:
+        '200': { description: Restricted proposer contact details }
+  /geography/proposals/{proposal}/review:
+    post:
+      security: [{ cookieAuth: [] }]
+      summary: Review a geography proposal (admin only)
+      parameters: [{ in: path, name: proposal, required: true, schema: { type: integer } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [decision], properties: { decision: { type: string, enum: [approved, rejected] }, code: { type: string, maxLength: 40 }, reason: { type: string, maxLength: 1000 } } }
+      responses:
+        '200': { description: Proposal decision and location creation recorded }
+  /siv-ids/{sivId}:
+    get:
+      summary: Verify SIV ID status without exposing participant PII
+      parameters:
+        - { in: path, name: sivId, required: true, schema: { type: string, pattern: '^[A-Fa-f0-9]{24}$' } }
+      responses:
+        '200': { description: SIV ID status only }
+        '404': { description: ID not found }
+  /registrations:
+    post:
+      summary: Submit participant registration and send phone OTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [full_name, phone, identification, consent]
+              properties:
+                full_name: { type: string, maxLength: 160 }
+                phone: { type: string, description: E.164 format, example: '+2348012345678' }
+                email: { type: string, format: email, nullable: true }
+                location_id: { type: integer, nullable: true }
+                identification:
+                  type: object
+                  required: [type, number]
+                  properties:
+                    type: { type: string, enum: [nin, pvc, passport, drivers_license] }
+                    number: { type: string, minLength: 5, maxLength: 80 }
+                education_level: { type: string, maxLength: 120 }
+                occupation: { type: string, maxLength: 120 }
+                employment_status: { type: string, maxLength: 80 }
+                community_needs: { type: array, maxItems: 20, items: { type: string, maxLength: 160 } }
+                interest_ids: { type: array, maxItems: 20, items: { type: integer } }
+                skill_ids: { type: array, maxItems: 50, items: { type: integer } }
+                consent:
+                  type: object
+                  required: [accepted, version]
+                  properties:
+                    accepted: { type: boolean, enum: [true] }
+                    version: { type: string, example: '2026-01' }
+      responses:
+        '202': { description: Registration pending phone verification; returns registration_id and next_step }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { description: Rate limit exceeded }
+  /registrations/{registration}/resend-otp:
+    post:
+      summary: Send a fresh phone verification code
+      parameters:
+        - { $ref: '#/components/parameters/RegistrationId' }
+      responses:
+        '202': { description: Verification code queued for delivery }
+        '404': { description: Registration not found }
+        '409': { description: Phone already verified }
+        '429': { description: Rate limit exceeded }
+  /registrations/{registration}/verify-phone:
+    post:
+      summary: Verify registration phone and issue SIV ID
+      parameters:
+        - { $ref: '#/components/parameters/RegistrationId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties: { code: { type: string, pattern: '^[0-9]{6}$' } }
+      responses:
+        '200': { description: Phone verified; response contains SIV ID and pending-review status }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { description: Verification attempt limit exceeded }
+  /participants:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: List scoped participants without exposing contact data
+      parameters:
+        - { in: query, name: location_id, schema: { type: integer } }
+        - { in: query, name: status, schema: { type: string, enum: [pending_verification, pending_review, active, rejected, withdrawn] } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Participant summaries in assigned geographic scope }
+        '403': { description: Caller has no reporting scope }
+  /participants/{participant}:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: Read participant summary and audit the access
+      parameters: [{ in: path, name: participant, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Scoped participant summary with no phone/email fields }
+        '403': { description: Participant is outside assigned scope }
+        '404': { description: Participant not found }
+  /participants/{participant}:
+    patch:
+      security: [{ cookieAuth: [] }]
+      summary: Update a participant profile within assigned geographic scope
+      parameters: [{ in: path, name: participant, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { full_name: { type: string, maxLength: 160 }, location_id: { type: integer, nullable: true }, education_level: { type: string, nullable: true }, occupation: { type: string, nullable: true }, employment_status: { type: string, nullable: true }, community_needs: { type: array, items: { type: string } }, interest_ids: { type: array, items: { type: integer } }, skill_ids: { type: array, items: { type: integer } } } }
+      responses:
+        '200': { description: Protected profile updated and audited }
+        '403': { description: Participant is outside assigned scope }
+        '409': { description: Participant is not eligible for profile edits }
+    delete:
+      security: [{ cookieAuth: [] }]
+      summary: Withdraw participant record without hard-deleting protected history
+      parameters: [{ in: path, name: participant, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Participant marked withdrawn and audited }
+        '403': { description: Participant is outside assigned scope }
+  /participants/{participant}/review:
+    patch:
+      security: [{ cookieAuth: [] }]
+      summary: Approve or reject a phone-verified participant registration
+      parameters: [{ in: path, name: participant, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+                identity_reviewed: { type: boolean, description: Required and true when approving }
+                reason: { type: string, maxLength: 1000 }
+      responses:
+        '200': { description: Decision recorded and audited }
+        '409': { description: Registration is not eligible for review }
+  /participants/{participant}/identity:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: Read restricted identity document details with mandatory reason and audit record
+      parameters:
+        - { in: path, name: participant, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: reason, required: true, schema: { type: string, minLength: 8, maxLength: 500 } }
+      responses:
+        '200': { description: Identity document details; access is audited }
+        '403': { description: Caller has no access to the participant's geography }
+  /investors:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: List investor EOI summaries without contact PII (admin only)
+      parameters:
+        - { in: query, name: status, schema: { type: string, enum: [new, contacted, qualified, closed] } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Investor EOI summaries }
+    post:
+      summary: Submit a non-binding investor expression of interest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [investor_type, contact_name, phone, sectors, preferred_location_ids, investment_type, location_preference, consent]
+              properties:
+                investor_type: { type: string, enum: [individual, business, developer, diaspora, development_partner, other] }
+                organization_name: { type: string, nullable: true }
+                contact_name: { type: string }
+                email: { type: string, format: email, nullable: true }
+                phone: { type: string, description: E.164 format }
+                sectors: { type: array, minItems: 1, items: { type: string, enum: [housing, agriculture, processing, enterprise, artisan_empowerment, infrastructure] } }
+                preferred_location_ids: { type: array, items: { type: integer } }
+                capacity_band: { type: string, nullable: true }
+                investment_type: { type: string, maxLength: 80 }
+                location_preference: { type: string, enum: [own_community, elsewhere, either] }
+                consent: { type: object, required: [accepted], properties: { accepted: { type: boolean, enum: [true] } } }
+      responses:
+        '201': { description: EOI accepted; no financial transaction is created }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /investors/{investor}:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: Read non-contact investor EOI details (admin only)
+      parameters: [{ in: path, name: investor, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Investor EOI data without contact PII }
+        '404': { description: EOI not found }
+    delete:
+      security: [{ cookieAuth: [] }]
+      summary: Close an investor EOI (admin only; no hard delete)
+      parameters: [{ in: path, name: investor, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: EOI closed and audited }
+        '404': { description: Open EOI not found }
+  /investors/{investor}/status:
+    patch:
+      security: [{ cookieAuth: [] }]
+      summary: Update investor follow-up status (admin only)
+      parameters: [{ in: path, name: investor, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [status], properties: { status: { type: string, enum: [contacted, qualified, closed] }, follow_up_note: { type: string, maxLength: 1000 } } }
+      responses:
+        '200': { description: Status change recorded and audited }
+  /investors/{investor}/contact:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: Read investor contact details with mandatory reason and audit record
+      parameters:
+        - { in: path, name: investor, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: reason, required: true, schema: { type: string, minLength: 8, maxLength: 500 } }
+      responses:
+        '200': { description: Restricted investor contact information }
+        '404': { description: EOI not found }
+  /housing-eois:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: List scoped housing EOI records (admin/coordinator/analyst)
+      parameters:
+        - { in: query, name: location_id, schema: { type: integer } }
+        - { in: query, name: category, schema: { type: string, enum: [studio, one_bedroom, two_bedroom, three_bedroom, student_accommodation] } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Paginated housing EOI summaries }
+        '403': { description: Caller has no reporting scope }
+    post:
+      summary: Submit a housing or mortgage expression of interest
+      security: [{}, { cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [location_id, housing_category, household_status, arrangement, consent]
+              properties:
+                location_id: { type: integer }
+                housing_category: { type: string, enum: [studio, one_bedroom, two_bedroom, three_bedroom, student_accommodation] }
+                household_status: { type: string, maxLength: 50 }
+                arrangement: { type: string, maxLength: 50 }
+                household_size: { type: integer, minimum: 1, maximum: 30, nullable: true }
+                consent: { type: object, required: [accepted], properties: { accepted: { type: boolean, enum: [true] } } }
+      responses:
+        '201': { description: EOI submitted }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /housing-eois/{eoi}:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: Read a housing EOI summary (admin only)
+      parameters: [{ in: path, name: eoi, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Housing EOI details }
+        '404': { description: EOI not found }
+    delete:
+      security: [{ cookieAuth: [] }]
+      summary: Close a housing EOI (admin only; no hard delete)
+      parameters: [{ in: path, name: eoi, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: EOI closed and audited }
+        '404': { description: Open EOI not found }
+  /housing-eois/{eoi}/status:
+    patch:
+      security: [{ cookieAuth: [] }]
+      summary: Update housing EOI follow-up status (admin only)
+      parameters: [{ in: path, name: eoi, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [status], properties: { status: { type: string, enum: [reviewing, contacted, closed] } } }
+      responses:
+        '200': { description: Status change recorded and audited }
+  /auth/login:
+    post:
+      summary: Create a Sanctum SPA session
+      description: First request GET /sanctum/csrf-cookie with credentials; send X-XSRF-TOKEN and cookies on this request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [email, password], properties: { email: { type: string, format: email }, password: { type: string }, remember: { type: boolean } } }
+      responses:
+        '200': { description: Session established }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /auth/password/forgot:
+    post:
+      summary: Request password reset email without disclosing account existence
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [email], properties: { email: { type: string, format: email } } }
+      responses:
+        '200': { description: Generic response regardless of whether the account exists }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /auth/password/reset:
+    post:
+      summary: Reset password with a time-limited email token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [token, email, password, password_confirmation], properties: { token: { type: string }, email: { type: string, format: email }, password: { type: string, minLength: 12 }, password_confirmation: { type: string } } }
+      responses:
+        '200': { description: Password reset completed }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /auth/logout:
+    post:
+      security: [{ cookieAuth: [] }]
+      summary: Invalidate current session
+      responses:
+        '200': { description: Session invalidated }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/me:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: Return current account identity and role
+      responses:
+        '200': { description: Current user }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /clusters:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: List active productive clusters
+      responses:
+        '200': { description: Paginated active clusters }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      security: [{ cookieAuth: [] }]
+      summary: Create a productive cluster (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name, category, location_id], properties: { name: { type: string, maxLength: 160 }, category: { type: string, maxLength: 80 }, location_id: { type: integer }, manager_user_id: { type: integer }, description: { type: string, maxLength: 5000 } } }
+      responses:
+        '201': { description: Cluster created and audited }
+  /clusters/{cluster}:
+    patch:
+      security: [{ cookieAuth: [] }]
+      summary: Update a productive cluster (admin only)
+      parameters: [{ in: path, name: cluster, required: true, schema: { type: integer } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { name: { type: string }, category: { type: string }, location_id: { type: integer }, manager_user_id: { type: integer, nullable: true }, description: { type: string, nullable: true }, status: { type: string, enum: [active, inactive] } } }
+      responses:
+        '200': { description: Cluster updated and audited }
+    delete:
+      security: [{ cookieAuth: [] }]
+      summary: Deactivate a productive cluster (admin only; memberships retained)
+      parameters: [{ in: path, name: cluster, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: Cluster deactivated and audited }
+  /clusters/{cluster}/needs-resources:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: List active cluster needs and resources
+      parameters: [{ in: path, name: cluster, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: Paginated needs and resources }
+    post:
+      security: [{ cookieAuth: [] }]
+      summary: Add a cluster need or resource (manager/coordinator/admin)
+      parameters: [{ in: path, name: cluster, required: true, schema: { type: integer } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [kind, title], properties: { kind: { type: string, enum: [need, resource] }, title: { type: string, maxLength: 160 }, description: { type: string, maxLength: 5000 } } }
+      responses:
+        '201': { description: Item created and audited }
+  /clusters/{cluster}/needs-resources/{resource}:
+    patch:
+      security: [{ cookieAuth: [] }]
+      summary: Update a cluster need or resource (manager/coordinator/admin)
+      parameters:
+        - { in: path, name: cluster, required: true, schema: { type: integer } }
+        - { in: path, name: resource, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { kind: { type: string, enum: [need, resource] }, title: { type: string, maxLength: 160 }, description: { type: string, nullable: true }, status: { type: string, enum: [open, closed] } } }
+      responses:
+        '200': { description: Cluster item updated and audited }
+        '403': { description: Caller does not manage this cluster }
+    delete:
+      security: [{ cookieAuth: [] }]
+      summary: Close a cluster need or resource (manager/coordinator/admin)
+      parameters:
+        - { in: path, name: cluster, required: true, schema: { type: integer } }
+        - { in: path, name: resource, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Cluster item closed and audited }
+        '403': { description: Caller does not manage this cluster }
+  /clusters/{cluster}/memberships:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: List memberships in a cluster within manager/coordinator scope
+      parameters:
+        - { in: path, name: cluster, required: true, schema: { type: integer } }
+        - { in: query, name: status, schema: { type: string, enum: [pending, approved, rejected, left] } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Paginated cluster membership review queue }
+        '403': { description: Caller has no authority for this cluster }
+  /clusters/{cluster}/join:
+    post:
+      security: [{ cookieAuth: [] }]
+      summary: Request membership for the authenticated user's linked participant
+      parameters: [{ in: path, name: cluster, required: true, schema: { type: integer } }]
+      responses:
+        '202': { description: Membership request queued for review }
+        '403': { description: Participant profile is not linked to this account }
+  /clusters/{cluster}/membership:
+    delete:
+      security: [{ cookieAuth: [] }]
+      summary: Leave own cluster
+      parameters: [{ in: path, name: cluster, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: Membership ended }
+        '404': { description: Membership not found }
+  /clusters/{cluster}/memberships/{membership}:
+    patch:
+      security: [{ cookieAuth: [] }]
+      summary: Approve or reject a cluster membership
+      parameters:
+        - { in: path, name: cluster, required: true, schema: { type: integer } }
+        - { in: path, name: membership, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [decision], properties: { decision: { type: string, enum: [approved, rejected] }, reason: { type: string, maxLength: 1000 } } }
+      responses:
+        '200': { description: Review decision saved and audited }
+        '403': { description: Caller does not manage this cluster }
+  /users/{user}:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: Read an account and assigned geographic scopes (admin only)
+      parameters: [{ in: path, name: user, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: Safe account details; password and tokens are never returned }
+    patch:
+      security: [{ cookieAuth: [] }]
+      summary: Update account role, profile and geographic scopes (admin only)
+      parameters: [{ in: path, name: user, required: true, schema: { type: integer } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { name: { type: string }, email: { type: string, format: email }, password: { type: string, minLength: 16, format: password }, role: { type: string }, participant_id: { type: string, format: uuid, nullable: true }, location_ids: { type: array, items: { type: integer } } } }
+      responses:
+        '200': { description: Account updated; password changes revoke API tokens }
+        '409': { description: Last administrator cannot be demoted }
+    delete:
+      security: [{ cookieAuth: [] }]
+      summary: Delete an account (admin only; self/last-admin deletion is blocked)
+      parameters: [{ in: path, name: user, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: Account deleted and audited }
+        '409': { description: Self deletion or last-admin deletion is blocked }
+  /users:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: List accounts (admin only)
+      parameters:
+        - { in: query, name: role, schema: { type: string, enum: [admin, state_coordinator, lga_coordinator, cluster_manager, analyst, participant] } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Paginated user summaries without secrets }
+    post:
+      security: [{ cookieAuth: [] }]
+      summary: Create a scoped user account (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password, role]
+              properties:
+                name: { type: string, maxLength: 160 }
+                email: { type: string, format: email, maxLength: 254 }
+                password: { type: string, minLength: 16 }
+                role: { type: string, enum: [admin, state_coordinator, lga_coordinator, cluster_manager, analyst, participant] }
+                participant_id: { type: string, format: uuid }
+                location_ids: { type: array, maxItems: 100, items: { type: integer } }
+      responses:
+        '201': { description: User created and audited }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /audit-events:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: List filtered append-only audit events (admin only)
+      parameters:
+        - { in: query, name: event_type, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Paginated audit records }
+  /dashboard:
+    get:
+      security: [{ cookieAuth: [] }]
+      summary: Return role-scoped registration, interest, skill, cluster, investor, and housing aggregates
+      parameters:
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Non-PII aggregate data within assigned location scopes }
+        '403': { description: No reporting scope or role is not permitted }
+components:
+  securitySchemes:
+    cookieAuth: { type: apiKey, in: cookie, name: laravel_session }
+  parameters:
+    RegistrationId: { in: path, name: registration, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/Error' }
+              - type: object
+                properties:
+                  errors: { type: object, additionalProperties: { type: array, items: { type: string } } }
+  schemas:
+    Success:
+      type: object
+      required: [success, message, data]
+      properties:
+        success: { type: boolean, enum: [true] }
+        message: { type: string }
+        data: {}
+        meta: { type: object, properties: { request_id: { type: string, format: uuid } } }
+    Error:
+      type: object
+      required: [success, message, errors]
+      properties:
+        success: { type: boolean, enum: [false] }
+        message: { type: string }
+        errors: { type: object }
+        meta: { type: object, properties: { request_id: { type: string, format: uuid } } }
