@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="SIV-App/SIV-App.Client/SIV-App.Client.csproj" />
+  <Project Path="SIV-App/SIV-App/SIV-App.csproj" />
+</Solution>
